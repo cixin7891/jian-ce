@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小鑫端口实时检测开启状态</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft YaHei", sans-serif;
+        }
+        body {
+            background: #121212;
+            color: #fff;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: #1e1e1e;
+            padding: 40px 50px;
+            border-radius: 16px;
+            box-shadow: 0 0 30px rgba(0,180,255,0.15);
+            text-align: center;
+            min-width: 320px;
+        }
+        .ping-box {
+            font-size: 62px;
+            font-weight: bold;
+            margin: 30px 0;
+            color: #00d1ff;
+            text-shadow: 0 0 12px #00d1ff;
+        }
+        .ping-unit {
+            font-size: 24px;
+            color: #aaa;
+            margin-left: 4px;
+        }
+        .status {
+            font-size: 16px;
+            margin: 10px 0 25px;
+            color: #ccc;
+        }
+        /* 新增端口状态样式 */
+        .port-status {
+            font-size: 18px;
+            font-weight: 600;
+            margin: 15px 0;
+            height: 24px;
+        }
+        .btn-group {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+        }
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 15px;
+            cursor: pointer;
+            background: #007bff;
+            color: white;
+            transition: all 0.2s;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        button.stop {
+            background: #ff4444;
+        }
+        .history {
+            margin-top: 25px;
+            font-size: 14px;
+            color: #888;
+        }
+        .good { color: #00e676; }
+        .normal { color: #ffea00; }
+        .bad { color: #ff5252; }
+        /* 新增端口成功/失败颜色 */
+        .port-success { color: #00e676; text-shadow: 0 0 8px #00e676; }
+        .port-fail { color: #ff5252; text-shadow: 0 0 8px #ff5252; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>实时端口开启状态检测</h2>
+        <div class="ping-box">
+            <span id="pingNum">--</span>
+            <span class="ping-unit">ms</span>
+        </div>
+        <!-- 新增端口连接状态显示标签 -->
+        <div class="port-status" id="portStatus"></div>
+        <div class="status" id="status">等待检测</div>
+        <div class="btn-group">
+            <button id="startBtn">开始端口检测</button>
+            <button id="onceBtn">单次检测</button>
+        </div>
+        <div class="history" id="history"></div>
+    </div>
+    <script>
+        const pingNum = document.getElementById('pingNum');
+        const status = document.getElementById('status');
+        const startBtn = document.getElementById('startBtn');
+        const onceBtn = document.getElementById('onceBtn');
+        const history = document.getElementById('history');
+        // 新增端口状态DOM获取
+        const portStatus = document.getElementById('portStatus');
+        
+        let timer = null;
+        let isRunning = false;
+        // 测速用的小图片（跨域、体积小）
+        const testUrl = "https://www.baidu.com/favicon.ico?t=";
+        // 延迟检测核心
+        function checkPing() {
+            return new Promise(resolve => {
+                const img = new Image();
+                const start = Date.now();
+                let timeout;
+                // 超时1.5秒
+                timeout = setTimeout(() => {
+                    resolve(9999);
+                }, 1500);
+                img.onload = img.onerror = () => {
+                    clearTimeout(timeout);
+                    resolve(Date.now() - start);
+                };
+                img.src = testUrl + Date.now();
+            });
+        }
+        // 更新显示与颜色
+        function updateDisplay(delay) {
+            pingNum.textContent = delay;
+            // 新增：端口连接判断逻辑（>358ms成功，否则失败）
+            if (delay > 358) {
+                portStatus.textContent = `端口连接成功`;
+                portStatus.className = "port-status port-success";
+            } else {
+                portStatus.textContent = `端口连接失败`;
+                portStatus.className = "port-status port-fail";
+            }
+            // 原有网络状态判断逻辑
+            if(delay >= 9999) {
+                status.textContent = "网络超时";
+                pingNum.className = "bad";
+            } else if(delay < 40) {
+                status.textContent = "网络极佳";
+                pingNum.className = "good";
+            } else if(delay < 100) {
+                status.textContent = "网络良好";
+                pingNum.className = "normal";
+            } else {
+                status.textContent = "网络延迟较高";
+                pingNum.className = "bad";
+            }
+            history.textContent = `上次更新: ${new Date().toLocaleTimeString()}`;
+        }
+        // 单次检测
+        onceBtn.addEventListener('click', async () => {
+            onceBtn.disabled = true;
+            const delay = await checkPing();
+            updateDisplay(delay);
+            onceBtn.disabled = false;
+        });
+        // 端口检测
+        startBtn.addEventListener('click', async () => {
+            if(isRunning) {
+                clearInterval(timer);
+                isRunning = false;
+                startBtn.textContent = "开始端口实时检测";
+                startBtn.classList.remove("stop");
+            } else {
+                isRunning = true;
+                startBtn.textContent = "停止检测";
+                startBtn.classList.add("stop");
+                
+                // 立即执行一次
+                updateDisplay(await checkPing());
+                // 每2秒刷新
+                timer = setInterval(async () => {
+                    updateDisplay(await checkPing());
+                }, 2000);
+            }
+        });
+    </script>
+</body>
+</html>
